@@ -44,4 +44,36 @@ describe('Admin Authentication & Security Audit', () => {
     const found = logs.find((l) => l.id === log.id);
     assert.ok(found);
   });
+
+  test('Updates admin login email, username, and password cleanly', async () => {
+    const suffix = Date.now().toString().slice(-6);
+    const initialHash = await bcrypt.hash('OldPass@123', 10);
+    const created = await store.createAdmin({
+      username: `owner_${suffix}`,
+      email: `owner_${suffix}@test.local`,
+      password_hash: initialHash,
+      full_name: 'Temp Owner',
+      role: 'owner',
+      is_active: true,
+    });
+
+    const newHash = await bcrypt.hash('NewPass@999', 10);
+    const updated = await store.updateAdminCredentials(created.id, {
+      email: `updated_${suffix}@test.local`,
+      username: `updated_${suffix}`,
+      full_name: 'Updated Owner',
+      password_hash: newHash,
+    });
+
+    assert.strictEqual(updated.email, `updated_${suffix}@test.local`);
+    assert.strictEqual(updated.username, `updated_${suffix}`);
+    assert.strictEqual(updated.full_name, 'Updated Owner');
+
+    // Old email no longer resolves; new email resolves and verifies new password
+    assert.strictEqual(await store.getAdminByEmail(`owner_${suffix}@test.local`), null);
+    const resolved = await store.getAdminByEmail(`updated_${suffix}@test.local`);
+    assert.ok(resolved);
+    assert.strictEqual(await bcrypt.compare('NewPass@999', resolved.password_hash), true);
+    assert.strictEqual(await bcrypt.compare('OldPass@123', resolved.password_hash), false);
+  });
 });

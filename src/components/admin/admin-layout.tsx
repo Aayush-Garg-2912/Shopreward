@@ -13,6 +13,7 @@ import {
   X,
   Store,
   Gift,
+  KeyRound,
 } from 'lucide-react';
 
 interface AdminLayoutProps {
@@ -63,6 +64,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
     { href: '/admin/scratch', label: '2nd QR & Scratch', icon: Gift, highlight: true },
     { href: '/admin/wheel', label: 'Wheel & Gift Config', icon: Sparkles },
     { href: '/admin/qr', label: 'Store QR (1st QR)', icon: QrCode },
+    { href: '/admin/account', label: 'Change ID & Password', icon: KeyRound },
   ];
 
   if (loading) {

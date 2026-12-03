@@ -52,20 +52,24 @@ export class SupabaseStore implements DatabaseRepository {
 
   async getAdminByEmail(emailOrUsername: string): Promise<AdminUser | null> {
     const clean = emailOrUsername.trim().toLowerCase();
-    const { data } = await this.client
+    const { data, error } = await this.client
       .from('admin_users')
       .select('*')
       .or(`email.ilike.${clean},username.ilike.${clean}`)
       .limit(1)
-      .single();
-    if (!data) return this.fallback.getAdminByEmail(emailOrUsername);
-    return data as AdminUser;
+      .maybeSingle();
+    if (error) return this.fallback.getAdminByEmail(emailOrUsername);
+    return (data as AdminUser) || null;
   }
 
   async getAdminById(id: string): Promise<AdminUser | null> {
-    const { data } = await this.client.from('admin_users').select('*').eq('id', id).single();
-    if (!data) return this.fallback.getAdminById(id);
-    return data as AdminUser;
+    const { data, error } = await this.client
+      .from('admin_users')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) return this.fallback.getAdminById(id);
+    return (data as AdminUser) || null;
   }
 
   async updateAdminLastLogin(id: string): Promise<void> {
@@ -84,6 +88,34 @@ export class SupabaseStore implements DatabaseRepository {
   async createAdmin(admin: Omit<AdminUser, 'id' | 'created_at' | 'updated_at'>): Promise<AdminUser> {
     const { data, error } = await this.client.from('admin_users').insert(admin).select().single();
     if (error || !data) return this.fallback.createAdmin(admin);
+    return data as AdminUser;
+  }
+
+  async updateAdminCredentials(
+    id: string,
+    updates: { email?: string; username?: string; full_name?: string; password_hash?: string }
+  ): Promise<AdminUser> {
+    const cleanUpdates: Record<string, string> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.email) cleanUpdates.email = updates.email.trim().toLowerCase();
+    if (updates.username) cleanUpdates.username = updates.username.trim().toLowerCase();
+    if (updates.full_name) cleanUpdates.full_name = updates.full_name.trim();
+    if (updates.password_hash) cleanUpdates.password_hash = updates.password_hash;
+
+    const { data, error } = await this.client
+      .from('admin_users')
+      .update(cleanUpdates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error || !data) {
+      if (error?.code === '23505') {
+        throw new Error('Email or username is already in use');
+      }
+      return this.fallback.updateAdminCredentials(id, updates);
+    }
     return data as AdminUser;
   }
 

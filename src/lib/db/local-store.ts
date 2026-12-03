@@ -727,6 +727,42 @@ export class LocalFileStore implements DatabaseRepository {
     return newAdmin;
   }
 
+  async updateAdminCredentials(
+    id: string,
+    updates: { email?: string; username?: string; full_name?: string; password_hash?: string }
+  ): Promise<AdminUser> {
+    const data = await this.load();
+    const idx = data.admin_users.findIndex((u) => u.id === id);
+    if (idx === -1) throw new Error('Admin user not found');
+
+    if (updates.email) {
+      const cleanEmail = updates.email.trim().toLowerCase();
+      const conflict = data.admin_users.find(
+        (u) => u.id !== id && u.email.toLowerCase() === cleanEmail
+      );
+      if (conflict) throw new Error('This email is already in use');
+    }
+
+    if (updates.username) {
+      const cleanUser = updates.username.trim().toLowerCase();
+      const conflict = data.admin_users.find(
+        (u) => u.id !== id && u.username.toLowerCase() === cleanUser
+      );
+      if (conflict) throw new Error('This username is already taken');
+    }
+
+    data.admin_users[idx] = {
+      ...data.admin_users[idx],
+      ...(updates.email ? { email: updates.email.trim().toLowerCase() } : {}),
+      ...(updates.username ? { username: updates.username.trim().toLowerCase() } : {}),
+      ...(updates.full_name ? { full_name: updates.full_name.trim() } : {}),
+      ...(updates.password_hash ? { password_hash: updates.password_hash } : {}),
+      updated_at: new Date().toISOString(),
+    };
+    await this.save();
+    return data.admin_users[idx];
+  }
+
   // Customers
   async createCustomer(
     cust: Omit<Customer, 'id' | 'created_at' | 'updated_at' | 'last_visit_at'> & { notes?: string }

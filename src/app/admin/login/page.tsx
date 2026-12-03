@@ -107,22 +107,24 @@ export default function AdminLoginPage() {
           </Button>
         </form>
 
-        {/* Quick Demo Credentials Fill Pill */}
-        <div className="mt-6 pt-5 border-t border-slate-100 text-center">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
-            Quick Store Owner Autofill:
-          </span>
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={handleDemoFill}
-              className="px-4 py-2 text-xs font-semibold rounded-xl bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 transition-colors flex items-center gap-1.5 shadow-xs"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span>Fill Store Owner (Rajesh Kumar)</span>
-            </button>
+        {/* Quick Demo Credentials Fill Pill (Local Dev Only) */}
+        {process.env.NODE_ENV !== 'production' && (
+          <div className="mt-6 pt-5 border-t border-slate-100 text-center">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
+              Quick Store Owner Autofill:
+            </span>
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={handleDemoFill}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 transition-colors flex items-center gap-1.5 shadow-xs"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <span>Fill Store Owner (Rajesh Kumar)</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AdminLayout } from '@/components/admin/admin-layout';
 import { WheelReward, ScratchGift } from '@/types';
-import { QrCode, Sparkles, Gift, ArrowRight } from 'lucide-react';
+import { QrCode, Sparkles, Gift, ArrowRight, KeyRound } from 'lucide-react';
 
 export default function AdminOwnerHubPage() {
   const [rewards, setRewards] = useState<WheelReward[]>([]);
@@ -36,13 +36,22 @@ export default function AdminOwnerHubPage() {
   return (
     <AdminLayout>
       <div className="space-y-6 max-w-5xl mx-auto">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Store Owner Control Hub
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Manage your Shop QR code, Spin Wheel offers, and per-offer Scratch QR rewards.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+              Store Owner Control Hub
+            </h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Manage your Shop QR code, Spin Wheel offers, and per-offer Scratch QR rewards.
+            </p>
+          </div>
+          <Link
+            href="/admin/account"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-amber-400 text-slate-700 hover:text-slate-900 text-xs font-bold shadow-2xs transition-all self-start"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+            <span>Change ID &amp; Password</span>
+          </Link>
         </div>
 
         {/* 3 Core Owner Cards */}

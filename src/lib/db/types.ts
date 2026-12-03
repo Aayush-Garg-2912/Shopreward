@@ -47,6 +47,10 @@ export interface DatabaseRepository {
   updateAdminLastLogin(id: string): Promise<void>;
   getAllAdmins(): Promise<AdminUser[]>;
   createAdmin(admin: Omit<AdminUser, 'id' | 'created_at' | 'updated_at'>): Promise<AdminUser>;
+  updateAdminCredentials(
+    id: string,
+    updates: { email?: string; username?: string; full_name?: string; password_hash?: string }
+  ): Promise<AdminUser>;
 
   // Customers
   createCustomer(
