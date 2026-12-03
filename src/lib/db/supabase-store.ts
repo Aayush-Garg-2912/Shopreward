@@ -635,7 +635,7 @@ export class SupabaseStore implements DatabaseRepository {
     if (!reward) throw new Error('Wheel reward not found');
 
     const token = crypto.randomBytes(12).toString('hex');
-    const expiresAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // valid 5 minutes
 
     const { data, error } = await this.client
       .from('scratch_sessions')
@@ -658,32 +658,21 @@ export class SupabaseStore implements DatabaseRepository {
       .from('scratch_sessions')
       .select('*')
       .eq('token', token)
-      .single();
-    if (error || !data) return this.fallback.getScratchSessionByToken(token);
-    return data as ScratchSession;
+      .maybeSingle();
+    if (error) return this.fallback.getScratchSessionByToken(token);
+    return (data as ScratchSession) || null;
   }
 
   async scratchSessionReveal(token: string): Promise<{ session: ScratchSession; gift: ScratchGift }> {
     const session = await this.getScratchSessionByToken(token);
     if (!session) throw new Error('Scratch QR session not found or expired');
 
-    if (new Date(session.expires_at).getTime() < Date.now() && session.status !== 'scratched') {
-      throw new Error('This Scratch QR code has expired');
+    if (session.status !== 'pending') {
+      throw new Error('This Scratch QR code has already been scanned and cannot be opened again.');
     }
 
-    if (session.status === 'scratched' && session.scratch_gift_id && session.gift_title) {
-      const existing = await this.getScratchGiftById(session.scratch_gift_id);
-      const gift: ScratchGift = existing || {
-        id: session.scratch_gift_id,
-        wheel_reward_id: session.wheel_reward_id,
-        title: session.gift_title,
-        description: session.gift_description || null,
-        weight: 1,
-        stock: -1,
-        is_active: true,
-        created_at: session.scratched_at || session.created_at,
-      };
-      return { session, gift };
+    if (new Date(session.expires_at).getTime() < Date.now()) {
+      throw new Error('This Scratch QR code has expired');
     }
 
     const drawResult = await this.drawScratchGift(session.wheel_reward_id);
@@ -692,6 +681,7 @@ export class SupabaseStore implements DatabaseRepository {
     }
 
     const now = new Date().toISOString();
+    // Atomic claim: ONLY transition pending -> scratched once
     const { data, error } = await this.client
       .from('scratch_sessions')
       .update({
@@ -702,11 +692,16 @@ export class SupabaseStore implements DatabaseRepository {
         scratched_at: now,
       })
       .eq('token', token)
+      .eq('status', 'pending')
       .select()
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
       return this.fallback.scratchSessionReveal(token);
+    }
+
+    if (!data) {
+      throw new Error('This Scratch QR code has already been scanned and cannot be opened again.');
     }
 
     await this.recordScratchClaim({

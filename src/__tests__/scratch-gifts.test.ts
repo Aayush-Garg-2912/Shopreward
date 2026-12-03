@@ -81,7 +81,7 @@ describe('Scratch Gifts & Per-Reward Pool Engine', () => {
     assert.ok(recent.some((c) => c.id === claim.id));
   });
 
-  test('Creates a 2nd QR scratch session for an offer and reveals idempotently', async () => {
+  test('Creates a 2nd QR scratch session for an offer and blocks any second scan/open', async () => {
     const reward2Id = 'c0000000-0000-0000-0000-000000000002';
     const session = await store.createScratchSession(reward2Id);
 
@@ -93,9 +93,12 @@ describe('Scratch Gifts & Per-Reward Pool Engine', () => {
     assert.strictEqual(firstReveal.session.status, 'scratched');
     assert.strictEqual(firstReveal.gift.wheel_reward_id, reward2Id);
 
-    // Repeat call returns exact same gift (no re-roll exploit)
-    const secondReveal = await store.scratchSessionReveal(session.token);
-    assert.strictEqual(secondReveal.gift.id, firstReveal.gift.id);
-    assert.strictEqual(secondReveal.session.gift_title, firstReveal.gift.title);
+    // Repeat scan or URL reopen MUST be rejected
+    await assert.rejects(
+      async () => {
+        await store.scratchSessionReveal(session.token);
+      },
+      /already been scanned/i
+    );
   });
 });

@@ -20,6 +20,17 @@ export async function GET(
       );
     }
 
+    if (session.status !== 'pending') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'This Scratch QR code has already been scanned and cannot be opened again.',
+          alreadyUsed: true,
+        },
+        { status: 410 }
+      );
+    }
+
     return NextResponse.json({
       success: true,
       data: {
@@ -40,17 +51,25 @@ export async function POST(
   try {
     const { token } = await params;
     const db = await getDb();
-    const { session, gift } = await db.scratchSessionReveal(token);
+    const [settings, { session, gift }] = await Promise.all([
+      db.getShopSettings(),
+      db.scratchSessionReveal(token),
+    ]);
 
     return NextResponse.json({
       success: true,
       data: {
+        shopName: settings.shop_name,
         session,
         gift,
       },
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to reveal scratch gift';
-    return NextResponse.json({ success: false, error: message }, { status: 400 });
+    const isUsed = message.toLowerCase().includes('already been scanned');
+    return NextResponse.json(
+      { success: false, error: message, alreadyUsed: isUsed },
+      { status: isUsed ? 410 : 400 }
+    );
   }
 }

@@ -1331,7 +1331,7 @@ export class LocalFileStore implements DatabaseRepository {
     if (!reward) throw new Error('Wheel reward not found');
 
     const now = Date.now();
-    const expMs = now + 2 * 3600 * 1000;
+    const expMs = now + 5 * 60 * 1000; // valid for 5 minutes
     const sessionId = generateUUID();
     const token = signScratchPayload({
       id: sessionId.slice(0, 8),
@@ -1414,25 +1414,12 @@ export class LocalFileStore implements DatabaseRepository {
     }
     if (!session) throw new Error('Scratch QR session not found or expired');
 
-    if (new Date(session.expires_at).getTime() < Date.now() && session.status !== 'scratched') {
-      throw new Error('This Scratch QR code has expired');
+    if (session.status !== 'pending') {
+      throw new Error('This Scratch QR code has already been scanned and cannot be opened again.');
     }
 
-    // Idempotent return if already scratched
-    if (session.status === 'scratched' && session.scratch_gift_id && session.gift_title) {
-      const existingGift: ScratchGift = (data.scratch_gifts || []).find(
-        (g) => g.id === session!.scratch_gift_id
-      ) || {
-        id: session.scratch_gift_id,
-        wheel_reward_id: session.wheel_reward_id,
-        title: session.gift_title,
-        description: session.gift_description || null,
-        weight: 1,
-        stock: -1,
-        is_active: true,
-        created_at: session.scratched_at || session.created_at,
-      };
-      return { session, gift: existingGift };
+    if (new Date(session.expires_at).getTime() < Date.now()) {
+      throw new Error('This Scratch QR code has expired');
     }
 
     const drawResult = await this.drawScratchGift(session.wheel_reward_id);
