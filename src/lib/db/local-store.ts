@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import {
@@ -43,7 +44,23 @@ interface DatabaseSchema {
   audit_logs: AuditLog[];
 }
 
-const DATA_DIR = path.join(process.cwd(), '.data');
+function resolveDataDir(): string {
+  if (process.env.VERCEL) {
+    return path.join(os.tmpdir(), 'shopreward-data');
+  }
+  const localDir = path.join(process.cwd(), '.data');
+  try {
+    if (!fs.existsSync(localDir)) {
+      fs.mkdirSync(localDir, { recursive: true });
+    }
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return localDir;
+  } catch {
+    return path.join(os.tmpdir(), 'shopreward-data');
+  }
+}
+
+const DATA_DIR = resolveDataDir();
 const DATA_FILE = path.join(DATA_DIR, 'shopreward_store.json');
 
 function generateUUID(): string {

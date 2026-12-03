@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import {
   AdminUser,
@@ -487,54 +488,202 @@ export class SupabaseStore implements DatabaseRepository {
 
   // Scratch Gifts (Per Wheel Reward)
   async getScratchGiftsByWheelRewardId(wheelRewardId: string, onlyActive = true): Promise<ScratchGift[]> {
-    return this.fallback.getScratchGiftsByWheelRewardId(wheelRewardId, onlyActive);
+    let query = this.client
+      .from('scratch_gifts')
+      .select('*')
+      .eq('wheel_reward_id', wheelRewardId)
+      .order('created_at', { ascending: true });
+    if (onlyActive) query = query.eq('is_active', true);
+    const { data, error } = await query;
+    if (error || !data) return this.fallback.getScratchGiftsByWheelRewardId(wheelRewardId, onlyActive);
+    return data as ScratchGift[];
   }
 
   async getAllScratchGifts(): Promise<ScratchGift[]> {
-    return this.fallback.getAllScratchGifts();
+    const { data, error } = await this.client
+      .from('scratch_gifts')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (error || !data) return this.fallback.getAllScratchGifts();
+    return data as ScratchGift[];
   }
 
   async getScratchGiftById(id: string): Promise<ScratchGift | null> {
-    return this.fallback.getScratchGiftById(id);
+    const { data, error } = await this.client.from('scratch_gifts').select('*').eq('id', id).single();
+    if (error || !data) return this.fallback.getScratchGiftById(id);
+    return data as ScratchGift;
   }
 
   async createScratchGift(gift: Omit<ScratchGift, 'id' | 'created_at'>): Promise<ScratchGift> {
-    return this.fallback.createScratchGift(gift);
+    const { data, error } = await this.client.from('scratch_gifts').insert(gift).select().single();
+    if (error || !data) return this.fallback.createScratchGift(gift);
+    return data as ScratchGift;
   }
 
   async updateScratchGift(id: string, updates: Partial<ScratchGift>): Promise<ScratchGift> {
-    return this.fallback.updateScratchGift(id, updates);
+    const { data, error } = await this.client
+      .from('scratch_gifts')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+    if (error || !data) return this.fallback.updateScratchGift(id, updates);
+    return data as ScratchGift;
   }
 
   async deleteScratchGift(id: string): Promise<boolean> {
-    return this.fallback.deleteScratchGift(id);
+    const { error } = await this.client.from('scratch_gifts').delete().eq('id', id);
+    if (error) return this.fallback.deleteScratchGift(id);
+    return true;
   }
 
   async recordScratchClaim(claim: Omit<ScratchClaim, 'id' | 'claimed_at'>): Promise<ScratchClaim> {
-    return this.fallback.recordScratchClaim(claim);
+    const { data, error } = await this.client.from('scratch_claims').insert(claim).select().single();
+    if (error || !data) return this.fallback.recordScratchClaim(claim);
+    return data as ScratchClaim;
   }
 
-  async getRecentScratchClaims(limit?: number): Promise<ScratchClaim[]> {
-    return this.fallback.getRecentScratchClaims(limit);
+  async getRecentScratchClaims(limit = 20): Promise<ScratchClaim[]> {
+    const { data, error } = await this.client
+      .from('scratch_claims')
+      .select('*')
+      .order('claimed_at', { ascending: false })
+      .limit(limit);
+    if (error || !data) return this.fallback.getRecentScratchClaims(limit);
+    return data as ScratchClaim[];
   }
 
   async drawScratchGift(wheelRewardId: string): Promise<{ gift: ScratchGift; remainingStock: number } | null> {
-    return this.fallback.drawScratchGift(wheelRewardId);
+    const { data, error } = await this.client
+      .from('scratch_gifts')
+      .select('*')
+      .eq('wheel_reward_id', wheelRewardId)
+      .eq('is_active', true);
+
+    if (error || !data) return this.fallback.drawScratchGift(wheelRewardId);
+
+    const allActive = data as ScratchGift[];
+    let gifts = allActive.filter((g) => g.stock === -1 || g.stock > 0);
+    if (gifts.length === 0) gifts = allActive;
+    if (gifts.length === 0) return null;
+
+    const totalWeight = gifts.reduce((acc, g) => acc + Math.max(1, g.weight), 0);
+    const randInt = crypto.randomInt(0, totalWeight);
+    let cumulative = 0;
+    let selectedGift = gifts[0];
+
+    for (const g of gifts) {
+      cumulative += Math.max(1, g.weight);
+      if (randInt < cumulative) {
+        selectedGift = g;
+        break;
+      }
+    }
+
+    let remainingStock = selectedGift.stock;
+    if (selectedGift.stock > 0) {
+      remainingStock = selectedGift.stock - 1;
+      await this.client
+        .from('scratch_gifts')
+        .update({ stock: remainingStock })
+        .eq('id', selectedGift.id);
+    }
+
+    return { gift: selectedGift, remainingStock };
   }
 
   async deleteWheelReward(id: string): Promise<boolean> {
-    return this.fallback.deleteWheelReward(id);
+    const { error } = await this.client.from('wheel_rewards').delete().eq('id', id);
+    if (error) return this.fallback.deleteWheelReward(id);
+    return true;
   }
 
   async createScratchSession(wheelRewardId: string): Promise<ScratchSession> {
-    return this.fallback.createScratchSession(wheelRewardId);
+    const reward = await this.getWheelRewardById(wheelRewardId);
+    if (!reward) throw new Error('Wheel reward not found');
+
+    const token = crypto.randomBytes(12).toString('hex');
+    const expiresAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+
+    const { data, error } = await this.client
+      .from('scratch_sessions')
+      .insert({
+        token,
+        wheel_reward_id: reward.id,
+        wheel_reward_label: reward.label,
+        status: 'pending',
+        expires_at: expiresAt,
+      })
+      .select()
+      .single();
+
+    if (error || !data) return this.fallback.createScratchSession(wheelRewardId);
+    return data as ScratchSession;
   }
 
   async getScratchSessionByToken(token: string): Promise<ScratchSession | null> {
-    return this.fallback.getScratchSessionByToken(token);
+    const { data, error } = await this.client
+      .from('scratch_sessions')
+      .select('*')
+      .eq('token', token)
+      .single();
+    if (error || !data) return this.fallback.getScratchSessionByToken(token);
+    return data as ScratchSession;
   }
 
   async scratchSessionReveal(token: string): Promise<{ session: ScratchSession; gift: ScratchGift }> {
-    return this.fallback.scratchSessionReveal(token);
+    const session = await this.getScratchSessionByToken(token);
+    if (!session) throw new Error('Scratch QR session not found or expired');
+
+    if (new Date(session.expires_at).getTime() < Date.now() && session.status !== 'scratched') {
+      throw new Error('This Scratch QR code has expired');
+    }
+
+    if (session.status === 'scratched' && session.scratch_gift_id && session.gift_title) {
+      const existing = await this.getScratchGiftById(session.scratch_gift_id);
+      const gift: ScratchGift = existing || {
+        id: session.scratch_gift_id,
+        wheel_reward_id: session.wheel_reward_id,
+        title: session.gift_title,
+        description: session.gift_description || null,
+        weight: 1,
+        stock: -1,
+        is_active: true,
+        created_at: session.scratched_at || session.created_at,
+      };
+      return { session, gift };
+    }
+
+    const drawResult = await this.drawScratchGift(session.wheel_reward_id);
+    if (!drawResult) {
+      throw new Error(`No scratch gifts configured for "${session.wheel_reward_label}"`);
+    }
+
+    const now = new Date().toISOString();
+    const { data, error } = await this.client
+      .from('scratch_sessions')
+      .update({
+        status: 'scratched',
+        scratch_gift_id: drawResult.gift.id,
+        gift_title: drawResult.gift.title,
+        gift_description: drawResult.gift.description || null,
+        scratched_at: now,
+      })
+      .eq('token', token)
+      .select()
+      .single();
+
+    if (error || !data) {
+      return this.fallback.scratchSessionReveal(token);
+    }
+
+    await this.recordScratchClaim({
+      wheel_reward_id: session.wheel_reward_id,
+      wheel_reward_label: session.wheel_reward_label,
+      scratch_gift_id: drawResult.gift.id,
+      gift_title: drawResult.gift.title,
+    });
+
+    return { session: data as ScratchSession, gift: drawResult.gift };
   }
 }
