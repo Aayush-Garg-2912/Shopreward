@@ -67,6 +67,49 @@ function generateUUID(): string {
   return crypto.randomUUID();
 }
 
+function getScratchSignSecret(): string {
+  return (
+    process.env.ADMIN_JWT_SECRET ||
+    process.env.SESSION_SECRET ||
+    'shopreward_scratch_hmac_fallback_key_32bytes'
+  );
+}
+
+function signScratchPayload(payload: {
+  id: string;
+  r: string;
+  l: string;
+  e: number;
+}): string {
+  const b64 = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getScratchSignSecret())
+    .update(b64)
+    .digest('base64url')
+    .slice(0, 16);
+  return `sr_${b64}.${sig}`;
+}
+
+function verifyScratchToken(
+  token: string
+): { id: string; r: string; l: string; e: number } | null {
+  if (!token.startsWith('sr_')) return null;
+  const parts = token.slice(3).split('.');
+  if (parts.length !== 2) return null;
+  const [b64, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getScratchSignSecret())
+    .update(b64)
+    .digest('base64url')
+    .slice(0, 16);
+  if (sig !== expectedSig) return null;
+  try {
+    return JSON.parse(Buffer.from(b64, 'base64url').toString('utf-8'));
+  } catch {
+    return null;
+  }
+}
+
 function getInitialState(): DatabaseSchema {
   const now = new Date().toISOString();
   const currentMonth = getCurrentYearMonth();
@@ -1252,9 +1295,16 @@ export class LocalFileStore implements DatabaseRepository {
     if (!reward) throw new Error('Wheel reward not found');
 
     const now = Date.now();
-    const token = crypto.randomBytes(12).toString('hex');
+    const expMs = now + 2 * 3600 * 1000;
+    const sessionId = generateUUID();
+    const token = signScratchPayload({
+      id: sessionId.slice(0, 8),
+      r: reward.id,
+      l: reward.label,
+      e: expMs,
+    });
     const session: ScratchSession = {
-      id: generateUUID(),
+      id: sessionId,
       token,
       wheel_reward_id: reward.id,
       wheel_reward_label: reward.label,
@@ -1264,7 +1314,7 @@ export class LocalFileStore implements DatabaseRepository {
       gift_description: null,
       created_at: new Date(now).toISOString(),
       scratched_at: null,
-      expires_at: new Date(now + 2 * 3600 * 1000).toISOString(), // valid 2 hours
+      expires_at: new Date(expMs).toISOString(),
     };
 
     data.scratch_sessions.unshift(session);
@@ -1277,14 +1327,55 @@ export class LocalFileStore implements DatabaseRepository {
 
   async getScratchSessionByToken(token: string): Promise<ScratchSession | null> {
     const data = await this.load();
-    if (!data.scratch_sessions) return null;
-    return data.scratch_sessions.find((s) => s.token === token) || null;
+    if (!data.scratch_sessions) data.scratch_sessions = [];
+    const found = data.scratch_sessions.find((s) => s.token === token);
+    if (found) return found;
+
+    // Cross-instance fallback (e.g. Vercel serverless lambdas without Supabase)
+    const verified = verifyScratchToken(token);
+    if (!verified) return null;
+
+    const recreated: ScratchSession = {
+      id: generateUUID(),
+      token,
+      wheel_reward_id: verified.r,
+      wheel_reward_label: verified.l,
+      status: 'pending',
+      scratch_gift_id: null,
+      gift_title: null,
+      gift_description: null,
+      created_at: new Date().toISOString(),
+      scratched_at: null,
+      expires_at: new Date(verified.e).toISOString(),
+    };
+    data.scratch_sessions.unshift(recreated);
+    await this.save();
+    return recreated;
   }
 
   async scratchSessionReveal(token: string): Promise<{ session: ScratchSession; gift: ScratchGift }> {
     const data = await this.load();
     if (!data.scratch_sessions) data.scratch_sessions = [];
-    const session = data.scratch_sessions.find((s) => s.token === token);
+    let session = data.scratch_sessions.find((s) => s.token === token);
+    if (!session) {
+      const verified = verifyScratchToken(token);
+      if (verified) {
+        session = {
+          id: generateUUID(),
+          token,
+          wheel_reward_id: verified.r,
+          wheel_reward_label: verified.l,
+          status: 'pending',
+          scratch_gift_id: null,
+          gift_title: null,
+          gift_description: null,
+          created_at: new Date().toISOString(),
+          scratched_at: null,
+          expires_at: new Date(verified.e).toISOString(),
+        };
+        data.scratch_sessions.unshift(session);
+      }
+    }
     if (!session) throw new Error('Scratch QR session not found or expired');
 
     if (new Date(session.expires_at).getTime() < Date.now() && session.status !== 'scratched') {
@@ -1294,7 +1385,7 @@ export class LocalFileStore implements DatabaseRepository {
     // Idempotent return if already scratched
     if (session.status === 'scratched' && session.scratch_gift_id && session.gift_title) {
       const existingGift: ScratchGift = (data.scratch_gifts || []).find(
-        (g) => g.id === session.scratch_gift_id
+        (g) => g.id === session!.scratch_gift_id
       ) || {
         id: session.scratch_gift_id,
         wheel_reward_id: session.wheel_reward_id,
