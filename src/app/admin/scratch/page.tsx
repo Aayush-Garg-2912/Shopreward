@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import QRCode from 'qrcode';
 import { AdminLayout } from '@/components/admin/admin-layout';
+import { ExpressShortcutCard } from '@/components/admin/express-shortcut-card';
 import { WheelReward, ScratchGift, ScratchClaim, ScratchSession } from '@/types';
 import { ScratchCard } from '@/components/admin/scratch-card';
 import { Button } from '@/components/ui/button';
@@ -456,6 +457,8 @@ export default function AdminScratchPage() {
         ) : (
           /* Offer Picker Grid */
           <div className="space-y-4">
+            <ExpressShortcutCard />
+
             <div className="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-600/10 rounded-2xl p-4 border border-amber-200/80 flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-black text-lg flex-shrink-0">
                 2

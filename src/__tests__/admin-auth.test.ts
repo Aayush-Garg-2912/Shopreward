@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import bcrypt from 'bcryptjs';
 import { getDb } from '../lib/db';
 import { DatabaseRepository } from '../lib/db/types';
+import { createExpressCounterKey, verifyExpressCounterKey } from '../lib/auth/admin';
 
 describe('Admin Authentication & Security Audit', () => {
   let store: DatabaseRepository;
@@ -75,5 +76,35 @@ describe('Admin Authentication & Security Audit', () => {
     assert.ok(resolved);
     assert.strictEqual(await bcrypt.compare('NewPass@999', resolved.password_hash), true);
     assert.strictEqual(await bcrypt.compare('OldPass@123', resolved.password_hash), false);
+  });
+
+  test('Generates Express Counter Key and invalidates it when password changes', async () => {
+    const suffix = Date.now().toString().slice(-6);
+    const hash1 = await bcrypt.hash('ExpressPass1!', 10);
+    const owner = await store.createAdmin({
+      username: `exp_${suffix}`,
+      email: `exp_${suffix}@test.local`,
+      password_hash: hash1,
+      full_name: 'Express Owner',
+      role: 'owner',
+      is_active: true,
+    });
+
+    const key1 = createExpressCounterKey(owner);
+    assert.strictEqual(key1.length, 24);
+    const verified1 = await verifyExpressCounterKey(key1);
+    assert.ok(verified1);
+    assert.strictEqual(verified1.id, owner.id);
+
+    // Changing password invalidates old Express Counter Key
+    const hash2 = await bcrypt.hash('ExpressPass2!', 10);
+    const updated = await store.updateAdminCredentials(owner.id, { password_hash: hash2 });
+
+    assert.strictEqual(await verifyExpressCounterKey(key1), null);
+    const key2 = createExpressCounterKey(updated);
+    assert.notStrictEqual(key1, key2);
+    const verified2 = await verifyExpressCounterKey(key2);
+    assert.ok(verified2);
+    assert.strictEqual(verified2.id, owner.id);
   });
 });

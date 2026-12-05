@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
@@ -7,9 +8,12 @@ import { getDb } from '@/lib/db';
 export const ADMIN_COOKIE_NAME = 'shop_reward_admin';
 const DEFAULT_SECRET = 'shopreward_dev_admin_secret_key_ensure_at_least_32_bytes_long';
 
+function getAdminSecretString(): string {
+  return process.env.ADMIN_JWT_SECRET || DEFAULT_SECRET;
+}
+
 function getAdminSecret(): Uint8Array {
-  const secret = process.env.ADMIN_JWT_SECRET || DEFAULT_SECRET;
-  return new TextEncoder().encode(secret);
+  return new TextEncoder().encode(getAdminSecretString());
 }
 
 /**
@@ -27,7 +31,7 @@ export async function createAdminToken(user: AdminUser): Promise<string> {
   return await new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('7d')
+    .setExpirationTime('30d')
     .sign(getAdminSecret());
 }
 
@@ -97,4 +101,36 @@ export async function requireAdminSession(allowedRoles?: AdminRole[]): Promise<A
   }
 
   return session;
+}
+
+/**
+ * Generates a short, unguessable Express Counter Key bound to the Owner's ID and password hash.
+ * Rotating the Owner's password automatically invalidates any previous Express Counter Key.
+ */
+export function createExpressCounterKey(user: AdminUser): string {
+  return crypto
+    .createHmac('sha256', getAdminSecretString())
+    .update(`express-counter-v1:${user.id}:${user.password_hash.slice(0, 16)}`)
+    .digest('hex')
+    .slice(0, 24);
+}
+
+/**
+ * Verifies an Express Counter Key against active Store Owners.
+ */
+export async function verifyExpressCounterKey(key: string): Promise<AdminUser | null> {
+  if (!key || !/^[a-f0-9]{24}$/.test(key)) return null;
+  const db = await getDb();
+  const admins = await db.getAllAdmins();
+  const keyBuf = Buffer.from(key, 'utf8');
+
+  for (const admin of admins) {
+    if (!admin.is_active) continue;
+    const expected = createExpressCounterKey(admin);
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (keyBuf.length === expectedBuf.length && crypto.timingSafeEqual(keyBuf, expectedBuf)) {
+      return admin;
+    }
+  }
+  return null;
 }

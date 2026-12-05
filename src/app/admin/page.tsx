@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AdminLayout } from '@/components/admin/admin-layout';
+import { ExpressShortcutCard } from '@/components/admin/express-shortcut-card';
 import { WheelReward, ScratchGift } from '@/types';
 import { QrCode, Sparkles, Gift, ArrowRight, KeyRound } from 'lucide-react';
 
@@ -53,6 +54,9 @@ export default function AdminOwnerHubPage() {
             <span>Change ID &amp; Password</span>
           </Link>
         </div>
+
+        {/* Fast Express 2nd QR Shortcut Card */}
+        <ExpressShortcutCard />
 
         {/* 3 Core Owner Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
